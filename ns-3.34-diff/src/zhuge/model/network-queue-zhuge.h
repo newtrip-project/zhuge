@@ -94,6 +94,8 @@ private:
     uint16_t last_id;
     uint16_t m_lastHeadId;
     Ipv4Address m_lastHeadDstAddr;
+    uint16_t m_lastArrvId;
+    Ipv4Address m_lastArrvDstAddr;
     Ipv4Address sendaddr;
     uint16_t send_id;
     uint32_t m_curQHeadTimeMs;

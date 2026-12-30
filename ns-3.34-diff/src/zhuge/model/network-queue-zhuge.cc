@@ -52,7 +52,7 @@ void NetworkQueueZhuge::Setup (Ipv4Address sendIP, uint16_t sendPort, Ipv4Addres
     this->last_update = MilliSeconds(0);
     this->last_time = -1;
 
-    kTxBytesListWindow = 5 * interval / kTxBytesListInterval.GetMilliSeconds();
+    kTxBytesListWindow = interval / kTxBytesListInterval.GetMilliSeconds();
     m_mode = mode;
     m_qsize = qsize;
 
@@ -115,6 +115,7 @@ void NetworkQueueZhuge::InitSocket()
     Ptr<TrafficControlLayer> tc = m_sndDev->GetNode()->GetObject<TrafficControlLayer>();
     m_qdisc = tc->GetRootQueueDiscOnDevice(m_sndDev);
     m_lastHeadId = 0;
+    m_lastArrvId = 0;
     m_curQHeadTimeMs = 0;
     m_eventUpdateTxRate = Simulator::Schedule(kTxBytesListInterval, &NetworkQueueZhuge::UpdateTxRate, this);
 };
@@ -158,7 +159,7 @@ void NetworkQueueZhuge::UpdateTxRate()
             PppHeader ppphdr = PppHeader();
             pkt_copyinfo->RemoveHeader(ppphdr);
         }
-        else if (m_mode == 1) {
+        else if (m_mode == 0) {
             LlcSnapHeader snaphdr = LlcSnapHeader();
             pkt_copyinfo->RemoveHeader(snaphdr);
         }
@@ -182,19 +183,19 @@ void NetworkQueueZhuge::UpdateTxRate()
         m_curQHeadTimeMs = 0;
     }
     uint32_t curTotalTxBytes;
-    bool emptyqueue = false;
+    bool hasQueuedBytes = false;
     if(m_mode == 0) {
         curTotalTxBytes = m_wmq->GetTotalReceivedBytes() - m_wmq->GetNBytes();
-        if(m_wmq->GetNBytes() > 0){emptyqueue = true;}
+        if(m_wmq->GetNBytes() > 0 || m_qdisc->GetNBytes() > 0){hasQueuedBytes = true;}
     }
     else{
         curTotalTxBytes = m_dlQueue->GetTotalReceivedBytes() - m_dlQueue->GetNBytes();
-        if(m_dlQueue->GetNBytes() > 0){emptyqueue = true;}
+        if(m_dlQueue->GetNBytes() > 0 || m_qdisc->GetNBytes() > 0){hasQueuedBytes = true;}
     }
     if (curTotalTxBytes > m_lastTotalTxBytes) {
         m_txBytesList.push_back((int32_t) curTotalTxBytes - m_lastTotalTxBytes);
     }
-    else if (emptyqueue) {
+    else if (hasQueuedBytes) {
         m_txBytesList.push_back(0);
     }
     else {
@@ -219,7 +220,7 @@ void NetworkQueueZhuge::UpdateTxRate()
             // there are some packets sent out during the last window
             // let's update the dequeue rate
             m_curTxRateBps = 1000 * ((txBytesSum * 8) / 
-                (kTxBytesListInterval.GetMilliSeconds() * (kTxBytesListWindow - txIdleSlotSum)));
+                (kTxBytesListInterval.GetMilliSeconds() * (m_txBytesList.size() - txIdleSlotSum)));
             if (txBusySlotSum < m_txBytesList.size() - txIdleSlotSum) {
                 m_curTxDelayUs = 1000 * (m_txBytesList.size() - txIdleSlotSum) / 
                     (m_txBytesList.size() - txIdleSlotSum - txBusySlotSum);
@@ -443,8 +444,8 @@ uint32_t NetworkQueueZhuge::CalculateTotalDelayMs(uint32_t extraByte)
         << " qDelay(ms) " << curQDelayMs
         << " headTime(ms) " << curQHeadTimeMs 
         << " txTime(ms) " << curTxTimeMs
-        << " lastId " << m_lastHeadId
-        << " lastIp " << m_lastHeadDstAddr);
+        << " lastId " << m_lastArrvId
+        << " lastIp " << m_lastArrvDstAddr);
     // std::cout << "[QueueStat] " << Simulator::Now().GetMilliSeconds() 
     //     << " qsize (Byte) " << m_curQSizeByte << '\n';
     return curTotalDelayMs;
@@ -486,8 +487,8 @@ bool NetworkQueueZhuge::OnRecv_rcvdev(Ptr<NetDevice> m_rcvDev, Ptr<const Packet>
 
     uint16_t id = rcvIpHdr.GetIdentification ();
     Ipv4Address ipaddr = rcvIpHdr.GetDestination ();
-    m_lastHeadId = id;
-    m_lastHeadDstAddr = ipaddr;
+    m_lastArrvId = id;
+    m_lastArrvDstAddr = ipaddr;
     
     if (this->cc_create) {
         if (rcvIpHdr.GetProtocol() == 6 && rcvIpHdr.GetDestination() == m_recvIP) {

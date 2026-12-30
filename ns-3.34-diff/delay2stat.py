@@ -17,10 +17,6 @@ def processEst (fname):
             estId = int (line[1])
             if (estId < lastEstId - 32768):
                 break
-            if int (line[0]) >= 27 and int (line[0]) <= 30:
-                # The estimation has minor bugs that will concentrate on 27-30
-                # We do not have time to debug it, just ignore here.
-                continue
             estDelay[estId] = int (line[0])
             lastEstId = estId
     return estDelay
